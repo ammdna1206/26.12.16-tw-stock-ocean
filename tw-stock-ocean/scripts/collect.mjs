@@ -51,9 +51,17 @@ let dates=process.argv.slice(2).filter(x=>/^\d{8}$/.test(x));
 if(!dates.length){const last=lastSiteDate(),today=tpeToday();for(let d=nextDay(last);d<=today;d=nextDay(d)){const wd=new Date(Date.UTC(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6))).getUTCDay();if(wd>0&&wd<6)dates.push(d)}}
 console.log('dates to collect:',dates.join(' ')||'(none)');
 let fail=0;
+// 先補「已存檔但融資融券尚未公布」的日子（只看最近 3 個檔）
+const pend=fs.readdirSync(DAYS).filter(f=>/^day_twse_\d{8}\.json$/.test(f)).sort().slice(-3);
+for(const f of pend){const D=f.slice(9,17);const T=JSON.parse(fs.readFileSync(path.join(DAYS,f),'utf8'));const pf=path.join(DAYS,`day_tpex_${D}.json`);const P=fs.existsSync(pf)?JSON.parse(fs.readFileSync(pf,'utf8')):null;
+  if(!P||(T.ok.mg&&P.ok.mg))continue;console.log(D,'補抓融資融券');
+  if(!T.ok.mg){const mg=await tw(`/rwd/zh/marginTrading/MI_MARGN?date=${D}&selectType=ALL&response=json`);if(mg){T.mg={};const t=mg.tables.find(x=>x.fields&&x.fields[0]==='代號');if(t)for(const r of t.data)T.mg[r[0].trim()]=[n(r[6])||0,n(r[12])||0];const s=mg.tables[0].data;const gg=k=>{const r=s.find(x=>x[0].startsWith(k));return r?n(r[5]):0};T.mtot=[gg('融資(交易單位)'),gg('融券(交易單位)')];T.ok.mg=true}}
+  if(!P.ok.mg){const df=D.slice(0,4)+'%2F'+D.slice(4,6)+'%2F'+D.slice(6);const g=await tp(`/www/zh-tw/margin/balance?date=${df}&response=json`);if(g){P.mg={};for(const r of g.tables[0].data){const c=r[0].trim();if(/^\d{4}$/.test(c)||/^00\d{2,4}[A-Z]?$/.test(c))P.mg[c]=[n(r[6])||0,n(r[14])||0]}P.ok.mg=true}}
+  fs.writeFileSync(path.join(DAYS,f),JSON.stringify(T));fs.writeFileSync(pf,JSON.stringify(P));console.log(D,'融資融券',T.ok.mg&&P.ok.mg?'已補上':'仍未公布')}
 for(const D of dates){if(fs.existsSync(path.join(DAYS,`day_twse_${D}.json`))&&fs.existsSync(path.join(DAYS,`day_tpex_${D}.json`))){console.log(D,'already collected');continue}
   console.log('collect',D);const T=await twse(D);if(!T.ok.mi){console.log(D,'no TWSE data (holiday or not yet published)');continue}
-  if(!T.ok.t86||!T.ok.mg){console.log(D,'TWSE data incomplete',JSON.stringify(T.ok));fail++;continue}
-  const P=await tpex(D);if(!P.ok.q||!P.ok.ins||!P.ok.mg){console.log(D,'TPEx data incomplete',JSON.stringify(P.ok));fail++;continue}
+  if(!T.ok.t86){console.log(D,'TWSE 三大法人尚未公布',JSON.stringify(T.ok));fail++;continue}
+  const P=await tpex(D);if(!P.ok.q||!P.ok.ins){console.log(D,'TPEx data incomplete',JSON.stringify(P.ok));fail++;continue}
+  if(!T.ok.mg||!P.ok.mg)console.log(D,'融資融券尚未公布，先存其他資料，晚上再補');
   fs.writeFileSync(path.join(DAYS,`day_twse_${D}.json`),JSON.stringify(T));fs.writeFileSync(path.join(DAYS,`day_tpex_${D}.json`),JSON.stringify(P));console.log(D,'saved',JSON.stringify(T.ok),JSON.stringify(P.ok))}
 if(fail)process.exitCode=0;
