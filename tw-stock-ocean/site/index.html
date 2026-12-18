@@ -85,7 +85,7 @@ button{cursor:pointer}
     <select id="mode" class="ctl" aria-label="深度依據">
       <option value="chg">深度：漲跌幅</option><option value="pe">深度：本益比</option><option value="dy">深度：殖利率</option><option value="flow">深度：外資買賣超</option><option value="inst">深度：三大法人合計</option>
     </select>
-    <span class="demo" id="demo">資料：證交所、公開資訊觀測站</span>
+    <span class="demo" id="liveFeed" hidden style="background:#fff4cc;color:#6a4a00;border-radius:8px;padding:2px 8px;margin-inline-end:6px"></span><span class="demo" id="demo">資料：證交所、公開資訊觀測站</span>
   </div>
 </section>
 
@@ -159,6 +159,7 @@ footer{padding:20px 0 36px;color:var(--mute);font-size:13px;border-top:1px solid
   <div class="figs" id="aFigs"></div>
   <svg id="aChart" role="img" aria-label="近 60 日加權指數走勢"></svg>
   <div id="aAlert"></div>
+  <div id="aGnews"></div>
   <div id="aInst"></div>
   <div class="acols" id="aText"></div>
   <div class="kbday" id="kbDay"></div>
@@ -674,7 +675,7 @@ function rowHtml(s,v,c){return `<tr class="pick" data-c="${esc(s.code)}"><td>${e
 function renderLists(){
   const ix=idxS[D],dc=ix-idxS[D-1];
   const LV=D===N-1&&LIVE.ix;$('tIdx').textContent=fmt(LV?LIVE.ix.price:ix);const d=$('tChg');d.textContent=LV?`${sg(LIVE.ix.change)} (${sg(LIVE.ix.changePct)}%) 即時`:`${sg(dc)} (${sg(dc/idxS[D-1]*100)}%)`;d.className='num '+cls(LV?LIVE.ix.change:dc);
-  const OX=REAL.oix;if(OX&&OX[D]){$('oixW').hidden=false;const od=OX[D]-OX[D-1];$('tOix').textContent=fmt(OX[D]);$('tOchg').textContent=`${sg(od)} (${sg(od/OX[D-1]*100)}%)`;$('tOchg').className='num '+cls(od)}
+  const OX=REAL.oix;if(OX&&OX[D]){$('oixW').hidden=false;const od=OX[D]-OX[D-1],LO=D===N-1&&LIVE.oix;$('tOix').textContent=fmt(LO?LIVE.oix.price:OX[D]);$('tOchg').textContent=LO?`${sg(LIVE.oix.change)} (${sg(LIVE.oix.changePct)}%)`:`${sg(od)} (${sg(od/OX[D-1]*100)}%)`;$('tOchg').className='num '+cls(LO?LIVE.oix.change:od)}
   $('tUp').textContent=stocks.filter(s=>s.chg>0).length;$('tDn').textContent=stocks.filter(s=>s.chg<0).length;
   const secs=secStats().sort((a,b)=>b.v-a.v),mx=Math.max(3,...secs.map(s=>Math.abs(s.v)));
   $('secBars').innerHTML=secs.map(s=>`<div class="row pick" data-k="${esc(s.k)}" style="${filt&&filt!==s.k?'opacity:.45':''}"><span><span class="dot" style="background:${s.c}"></span>${esc(s.k)}</span>
@@ -805,19 +806,45 @@ $('kbDay').addEventListener('click',e=>{if(e.target.closest('[data-go]'))documen
 renderKB();
 // ---------- intraday quotes via Claude web search ----------
 let SMP=null;const LIVE={ix:null};
-try{window.claude?.use?.('sample').then(async x=>{if(!x)return;try{const l=await x.limits();if(!l||!l.webSearch)return}catch(e){return}SMP=x;$('liveBtn').hidden=false;if(sel)modal()}).catch(()=>{})}catch(e){}
+try{window.claude?.use?.('sample').then(async x=>{if(!x)return;try{const l=await x.limits();if(!l||!l.webSearch)return}catch(e){return}SMP=x;$('liveBtn').hidden=false;if(sel)modal();renderGnews();if(!GN||Date.now()-GN.at>3*3600e3)loadGnews()}).catch(()=>{})}catch(e){}
 const srcHtml=a=>(Array.isArray(a)?a:[]).filter(x=>x&&/^https:\/\//.test(x.url||'')).slice(0,4).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title||new URL(x.url).hostname)}</a>`).join('');
-const FMT='只回傳 JSON，不要其他文字：{"price":數字,"change":漲跌(數字，跌為負),"changePct":漲跌幅百分比(數字，跌為負),"time":"報價時間，例如 2026/12/17 10:35","status":"盤中" 或 "收盤","sources":[{"title":"網站名稱","url":"https://..."}]}。找不到可靠報價就回傳 {"error":"原因"}，不要猜測數字。';
+const tpe=()=>{const o={};new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false,weekday:'short'}).formatToParts(new Date()).forEach(p=>o[p.type]=p.value);return {d:`${o.year}/${o.month}/${o.day}`,t:`${o.hour==='24'?'00':o.hour}:${o.minute}`,wd:o.weekday,md:`${+o.month}/${+o.day}`,hm:+(o.hour==='24'?0:o.hour)*60+ +o.minute}};
+const tkey=v=>{const m=String(v&&v.time||'').match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})\D+(\d{1,2}):(\d{2})/);return m?+(m[1]+m[2].padStart(2,'0')+m[3].padStart(2,'0')+m[4].padStart(2,'0')+m[5]):0};
+function livePrompt(target,prev){const n=tpe(),last=dLbl(N-1);const open=n.hm>=540,closed=n.hm>=810;
+  return `現在是台北時間 ${n.d} ${n.t}。台股交易時間是 09:00–13:30。請上網搜尋${target}「今天（${n.d}）」的最新價格。${!open?'現在還沒開盤，請回傳 {"error":"今天尚未開盤，開盤後再查"}。':closed?'現在已收盤，請找今天的收盤價。':'現在是盤中，請找今天最新的成交價，延遲幾分鐘到幾十分鐘都可以。'}可以參考鉅亨網、Yahoo 奇摩股市、Google 財經、MoneyDJ、中央社、經濟日報或工商時報的「台股盤中／收盤」即時新聞，請換幾組搜尋詞（例如「台股 盤中 ${n.md}」「加權指數 ${n.md} 盤中」「${target.replace(/[「」]/g,'')} 股價 ${n.md}」）。搜尋結果的時間常常不一樣：請比較每個來源標示的時間，**只採用時間最新的那一個**，不要隨便取第一筆。${prev&&!stale(prev)?`目前已知最新是 ${prev.time} 的 ${prev.price}，請盡量找比這更新的報價；若找不到更新的，就回傳你找到最新的那一筆。`:''}不要拿昨天（${last}）或更早的收盤價充數；完全找不到今天的價格才回傳 {"error":"找不到今天的報價"}，今天休市則回傳 {"error":"今天休市"}。`}
+const stale=v=>{const n=tpe();const m=String(v.time||'').match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);if(!m)return false;return `${m[1]}/${String(m[2]).padStart(2,'0')}/${String(m[3]).padStart(2,'0')}`!==n.d};
+const FMT='只回傳 JSON，不要其他文字：{"price":數字,"change":漲跌(數字，跌為負),"changePct":漲跌幅百分比(數字，跌為負),"time":"報價的日期與時間，必須含年月日，例如 2026/12/18 10:35","status":"盤中" 或 "收盤","sources":[{"title":"網站名稱","url":"https://..."}]}。找不到可靠報價就回傳 {"error":"原因"}，不要猜測數字。';
 async function ask(q){const v=await SMP.json(q+FMT,{webSearch:true});if(!v||v.error||!(+v.price>0)||!isFinite(+v.changePct))throw new Error(v&&v.error||'沒有找到可靠報價');v.price=+v.price;v.change=+v.change||0;v.changePct=+v.changePct;return v}
 function errMsg(e){return e&&e.code==='rate_limited'?'查詢太頻繁，請稍後再試':e&&e.code==='not_granted'?'需要先允許這個頁面使用 Claude':(e&&e.message)||'查詢失敗'}
 $('liveBtn').addEventListener('click',async()=>{const b=$('liveBtn'),box=$('livebox');b.disabled=true;b.textContent='搜尋中…';box.hidden=false;box.textContent='正在從 Google 財經、Yahoo 股市等網站搜尋加權指數最新報價…';
-  try{const v=await ask('請上網搜尋「台灣加權指數 TAIEX」現在最新的報價（盤中即時；若已收盤則用最近一次收盤），優先參考 Google 財經、Yahoo 奇摩股市、臺灣證券交易所。');
+  try{let v=await ask(livePrompt('「台灣加權指數（TAIEX）」',LIVE.ix));v.old=stale(v);let kept=false;if(LIVE.ix&&!LIVE.ix.old&&tkey(LIVE.ix)>tkey(v)){v=LIVE.ix;kept=true}
     if(Math.abs(v.price/idxS[N-1]-1)>.15)throw new Error('搜尋到的數字和最新收盤差距過大，未採用');
     LIVE.ix=v;if(D!==N-1)setDay(N-1);else renderLists();
-    box.innerHTML=`<button class="x2" aria-label="關閉">×</button><div>加權指數<span class="ltag">${esc(v.status||'即時')}</span></div><b class="${cls(v.change)}">${fmt(v.price)}</b> <span class="num ${cls(v.change)}">${sg(v.change)}（${sg(v.changePct)}%）</span><div class="src">${esc(v.time||'')}・來源：${srcHtml(v.sources)||'網路搜尋'}</div><div class="src">網路搜尋結果可能有延遲；點任一條魚可查該檔即時股價。</div>`}
+    box.innerHTML=`<button class="x2" aria-label="關閉">×</button><div>加權指數<span class="ltag">${v.old?'非今日':esc(v.status||'即時')}</span></div>${v.old?'<div class="src" style="color:#a01818">⚠ 搜尋到的不是今天的價格，網路上可能還沒有今天的報價，請稍後再查。</div>':''}<b class="${cls(v.change)}">${fmt(v.price)}</b> <span class="num ${cls(v.change)}">${sg(v.change)}（${sg(v.changePct)}%）</span><div class="src">${esc(v.time||'')}・來源：${srcHtml(v.sources)||'網路搜尋'}</div><div class="src">網路搜尋結果可能有延遲；點任一條魚可查該檔即時股價。</div>${kept?'<div class="src">這次只搜到比較舊的報價，所以保留上面這筆較新的。</div>':''}`}
   catch(e){box.innerHTML=`<button class="x2" aria-label="關閉">×</button>即時報價取得失敗：${esc(errMsg(e))}`}
   finally{b.disabled=false;b.textContent='⚡ 盤中即時'}});
 $('livebox').addEventListener('click',e=>{if(e.target.closest('.x2'))$('livebox').hidden=true});
+// ---------- 盤中資料（GitHub Pages 版：每小時由證交所抓一次，存成 live.json） ----------
+let LJ=null;
+async function loadLiveJson(){let j;try{const r=await fetch('live.json?_='+Date.now(),{cache:'no-store'});if(!r.ok)return;j=await r.json()}catch(e){return}
+  const lastD=REAL.dates[REAL.dates.length-1];if(!j||!j.d||!j.ix||j.d<=lastD)return;if(LJ&&LJ.tl>=j.tl)return;
+  if(Math.abs(j.ix.prev/idxS[N-1]-1)>.01)return;LJ=j;
+  const tm=`${j.d.slice(0,4)}/${j.d.slice(4,6)}/${j.d.slice(6)} ${j.t.slice(0,5)}`,src=[{title:'臺灣證券交易所',url:'https://mis.twse.com.tw/stock/index'}];
+  const mk=(p,y)=>({price:p,change:+(p-y).toFixed(2),changePct:+((p/y-1)*100).toFixed(2),time:tm,status:j.status,sources:src,feed:true});
+  LIVE.ix=mk(j.ix.price,j.ix.prev);if(j.oix)LIVE.oix=mk(j.oix.price,j.oix.prev);
+  for(const s of stocks){const q=j.q[s.code];if(q&&!(s.live&&!s.live.feed&&tkey(s.live)>tkey({time:tm})))s.live=mk(q[0],q[1])}
+  setDay(N-1);const b=$('liveFeed');if(b){b.hidden=false;b.textContent=`盤中資料 ${+j.d.slice(4,6)}/${+j.d.slice(6)} ${j.t.slice(0,5)}（證交所，約每小時更新）`}}
+loadLiveJson();setInterval(loadLiveJson,10*60e3);
+let GN=null,gBusy=false,gErr='';try{GN=JSON.parse(localStorage.getItem('ocean.gnews')||'null')}catch(e){}
+const RG={美股:'🇺🇸',亞股:'🌏',歐股:'🇪🇺',台股:'🇹🇼',匯市:'💱',商品:'🛢️',總經:'🏦',加密貨幣:'🪙'};
+function renderGnews(){const b=$('aGnews');if(!b)return;if(!SMP&&!GN){b.innerHTML='';return}const ago=GN?Math.round((Date.now()-GN.at)/60000):0;
+  b.innerHTML=`<div class="inst"><h3>🌐 全球股市最新消息</h3>${GN?`${GN.overview?`<p>${esc(GN.overview)}</p>`:''}<div class="news">${GN.items.map(x=>`<div>${RG[x.region]||'📰'} <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a><br><small>${esc(x.region||'')}${x.source?'・'+esc(x.source):''}${x.time?'・'+esc(x.time):''}</small>${x.summary?`<p>${esc(x.summary)}</p>`:''}</div>`).join('')}</div><p class="small">${ago<60?ago+' 分鐘':Math.round(ago/60)+' 小時'}前整理・網路搜尋結果，非投資建議</p>`:'<p class="small">按下按鈕，從路透、彭博、CNBC、鉅亨網等新聞整理最近 24 小時的全球股市重點。</p>'}${SMP?`<button class="star" id="gnB"${gBusy?' disabled':''}>${gBusy?'整理中…（約 30 秒）':GN?'重新整理新聞':'整理全球股市新聞'}</button>`:''}${gErr?`<p class="src">${esc(gErr)}</p>`:''}</div>`}
+async function loadGnews(){if(!SMP||gBusy)return;gBusy=true;gErr='';renderGnews();const n=tpe();
+  try{const v=await SMP.json(`現在是台北時間 ${n.d} ${n.t}。請上網搜尋最近 24 小時全球股市最重要的新聞與行情，涵蓋：美股（道瓊、標普 500、那斯達克、費半）、亞股（日經、韓股、陸港股）、歐股、台股、匯市（美元、新台幣、日圓）、商品（黃金、油價）、總經與央行（聯準會等）。只採用可信來源（路透、彭博、CNBC、華爾街日報、鉅亨網、經濟日報、工商時報、中央社），不要編造數字。只回傳 JSON：{"overview":"兩三句總覽，含主要指數漲跌","items":[{"region":"美股／亞股／歐股／台股／匯市／商品／總經 其中之一","title":"標題","url":"https://...","source":"媒體","time":"YYYY/MM/DD HH:MM","summary":"一句話重點，40 字內，含關鍵數字"}]}，items 6 到 8 則，依重要性排序。`,{webSearch:true});
+    const it=(v&&Array.isArray(v.items)?v.items:[]).filter(x=>x&&x.title&&/^https:\/\//.test(x.url||'')).slice(0,8);if(!it.length)throw new Error('沒有找到可靠的新聞');
+    GN={at:Date.now(),overview:String(v.overview||''),items:it};try{localStorage.setItem('ocean.gnews',JSON.stringify(GN))}catch(e){}}catch(e){gErr='新聞整理失敗：'+errMsg(e)}finally{gBusy=false;renderGnews()}}
+$('aGnews').addEventListener('click',e=>{if(e.target.closest('#gnB'))loadGnews()});
+renderGnews();
 function newsBlock(s){if(!SMP)return '';const v=s.news;return `<h4>最新新聞</h4>${v?`<div class="news">${v.map(x=>`<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a><br><small>${esc(x.source||'')}${x.date?'・'+esc(x.date):''}</small>${x.summary?`<p>${esc(x.summary)}</p>`:''}</div>`).join('')||'<p class="about">沒有找到近期新聞。</p>'}</div>`:''}<button class="star" id="newsB"${s.nbusy?' disabled':''}>${s.nbusy?'搜尋中…':v?'重新搜尋新聞':'📰 搜尋這檔的最新新聞'}</button>${s.nerr?`<p class="src">${esc(s.nerr)}</p>`:''}`}
 async function loadNews(s){if(!SMP||s.nbusy)return;s.nbusy=true;s.nerr='';modal();
   try{const v=await SMP.json(`請上網搜尋臺灣股票「${s.name}」（代號 ${s.code}）最近兩週最重要的新聞，最多 5 則，優先鉅亨網、經濟日報、工商時報、MoneyDJ、公開資訊觀測站重大訊息。只回傳 JSON：{"items":[{"title":"標題","url":"https://...","source":"媒體","date":"YYYY/MM/DD","summary":"一句話重點，30 字內"}]}。找不到就回傳 {"items":[]}，不要編造。`,{webSearch:true});
@@ -829,9 +856,9 @@ async function loadHold(s){if(!SMP||s.hbusy)return;s.hbusy=true;s.herr='';modal(
     s.hold=(v&&Array.isArray(v.items)?v.items:[]).filter(x=>x&&x.code).map(x=>({code:String(x.code).trim(),name:x.name||'',weight:isFinite(+x.weight)?+x.weight:null})).slice(0,10);s.holdAsOf=v&&v.asOf?'資料日期 '+v.asOf:'';s.holdSrc=v&&v.sources;if(!s.hold.length)s.herr='沒有找到可靠的成分股資料'}catch(e){s.herr='查詢失敗：'+errMsg(e)}
   finally{s.hbusy=false;if(sel===s)modal()}}
 let HOLD=null;
-function liveBlock(s){const v=s.live;return `<div class="liveq">${v?`<div>盤中即時<span class="ltag">${esc(v.status||'即時')}</span>　<span class="lv ${cls(v.changePct)}">${fmt(v.price)}</span> <span class="num ${cls(v.changePct)}">${sg(v.change)}（${sg(v.changePct)}%）</span></div><div class="src">${esc(v.time||'')}・來源：${srcHtml(v.sources)||'網路搜尋'}</div>`:'<div class="src">從 Google 財經、Yahoo 股市等公開網站搜尋這檔股票目前的報價。</div>'}<button id="liveStock"${s.busy?' disabled':''}>${s.busy?'搜尋中…':v?'重新查詢':'查詢盤中即時股價'}</button>${s.err?`<div class="src">${esc(s.err)}</div>`:''}</div>`}
+function liveBlock(s){const v=s.live;return `<div class="liveq">${v?`<div>盤中即時<span class="ltag">${v.old?'非今日':esc(v.status||'即時')}</span>　<span class="lv ${cls(v.changePct)}">${fmt(v.price)}</span> <span class="num ${cls(v.changePct)}">${sg(v.change)}（${sg(v.changePct)}%）</span></div><div class="src">${esc(v.time||'')}・來源：${srcHtml(v.sources)||'網路搜尋'}</div>${v.old?'<div class="src" style="color:#a01818">⚠ 這不是今天的價格，網路上可能還沒有今天的報價。</div>':''}${s.kept?'<div class="src">這次只搜到比較舊的報價，所以保留這筆較新的。</div>':''}`:'<div class="src">從 Google 財經、Yahoo 股市等公開網站搜尋這檔股票目前的報價。</div>'}<button id="liveStock"${s.busy?' disabled':''}>${s.busy?'搜尋中…':v?'重新查詢':'查詢盤中即時股價'}</button>${s.err?`<div class="src">${esc(s.err)}</div>`:''}</div>`}
 async function liveStock(s){if(!s||s.busy||!SMP)return;s.busy=true;s.err='';if(sel===s)modal();
-  try{const v=await ask(`請上網搜尋臺灣${s.mk==='上櫃'?'上櫃':s.mk==='ETF'?'掛牌':'上市'}${s.mk==='ETF'?'ETF':'股票'}「${s.name}」（股票代號 ${s.code}）現在最新的股價（盤中即時；若已收盤則用最近一次收盤），優先參考 Google 財經（${s.code}:TPE）、Yahoo 奇摩股市、臺灣證券交易所。`);
+  try{const v0=await ask(livePrompt(`臺灣${s.mk==='上櫃'?'上櫃':s.mk==='ETF'?'掛牌':'上市'}${s.mk==='ETF'?'ETF':'股票'}「${s.name}」（代號 ${s.code}，Google 財經 ${s.code}:${s.mk==='上櫃'?'TPEX':'TPE'}）`,s.live));let v=v0;v.old=stale(v);s.kept=false;if(s.live&&!s.live.old&&tkey(s.live)>tkey(v)){v=s.live;s.kept=true}
     if(Math.abs(v.price/s.cl[N-1]-1)>.25||Math.abs(v.changePct)>10.5)throw new Error('搜尋到的數字不合理，未採用');
     s.live=v;setDay(N-1)}catch(e){s.err='查詢失敗：'+errMsg(e)}finally{s.busy=false;if(sel===s)modal()}}
 $('srcDate').textContent=dLbl(N-1);$('srcRange').textContent=dLbl(1)+' 至 '+dLbl(N-1);$('srcRev').textContent=REAL.months[11];
