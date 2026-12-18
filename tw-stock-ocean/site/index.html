@@ -210,13 +210,16 @@ footer{padding:20px 0 36px;color:var(--mute);font-size:13px;border-top:1px solid
 
 <section class="pane" id="p-data" hidden><div class="wrap">
   <h2>資料來源</h2>
-  <p class="lead">海裡的數字都是官方公開資料，最新一筆是 <b id="srcDate"></b> 收盤。網頁在安全沙盒中執行，不能直接連線到財經網站；按海面上方的「⚡ 盤中即時」或在個股視窗查詢時，會請 Claude 上網搜尋 Google 財經、Yahoo 股市等公開網站的最新報價，並附上來源連結。</p>
+  <p class="lead">海裡的數字都是官方公開資料，最新一筆是 <b id="srcDate"></b> 收盤。開盤時間（週一到週五 9:00～13:30）大約每小時從證交所抓一次盤中成交價；新聞每小時從鉅亨網更新，ETF 成分股每週從 MoneyDJ 理財網更新。</p>
   <div class="kb">
     <article><small>臺灣證券交易所</small><h3>每日收盤行情</h3><p>收盤價、漲跌、成交量（張）、加權指數，期間 <span id="srcRange"></span>。</p></article>
     <article><small>臺灣證券交易所</small><h3>三大法人買賣超</h3><p>外資（不含外資自營商）、投信、自營商的個股買賣超股數，換算成張；市場合計金額取自「三大法人買賣金額統計表」。</p></article>
     <article><small>臺灣證券交易所</small><h3>本益比、殖利率、股價淨值比</h3><p>最新交易日數值；切換到較早日期時，本益比與殖利率依當日股價換算。</p></article>
     <article><small>公開資訊觀測站</small><h3>月營收</h3><p>近 12 個月營收、年增率與今年累計年增率，最新到 <span id="srcRev"></span>。</p></article>
     <article><small>公開資訊觀測站</small><h3>綜合損益表與資產負債表</h3><p>114 全年、115 年第一季至第三季累計 EPS 與毛利率；股本用來推算發行股數與市值。</p></article>
+    <article><small>臺灣證券交易所</small><h3>盤中成交價</h3><p>基本市況報導的最新成交價，開盤時間約每小時更新一次，頁面上方會標示抓取時間。</p></article>
+    <article><small>鉅亨網</small><h3>新聞</h3><p>台股、國際股市、匯市與期貨商品新聞，每小時更新；個股新聞依標題與內文提到的公司整理，保留近三週。</p></article>
+    <article><small>MoneyDJ 理財網</small><h3>ETF 成分股</h3><p>各 ETF 最新公布的持股與權重，每週更新一次。</p></article>
     <article><small>說明</small><h3>市值與權重</h3><p>市值 = 股本 ÷ 面額 10 元 × 收盤價。權重依這些上市公司的市值計算，和交易所正式的指數權重略有不同（不含 ETF 與特別股）。</p></article>
   </div>
 </div></section>
@@ -248,7 +251,7 @@ footer{padding:20px 0 36px;color:var(--mute);font-size:13px;border-top:1px solid
 .foot{font-size:12px;color:var(--mute);margin:20px 0 0}
 </style>
 <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="mbox"><button class="x" id="mx" aria-label="關閉">×</button><div id="mbody"></div></div></div>
-<footer><div class="wrap">台股海洋・資料來源：臺灣證券交易所、證券櫃檯買賣中心、公開資訊觀測站。內容僅供參考，不構成投資建議。</div></footer>
+<footer><div class="wrap">台股海洋・資料來源：臺灣證券交易所、證券櫃檯買賣中心、公開資訊觀測站；新聞：鉅亨網；ETF 成分股：MoneyDJ 理財網。內容僅供參考，不構成投資建議。</div></footer>
 
 <script src="data.js"></script>
 <script src="profile.js"></script>
@@ -539,7 +542,7 @@ $('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM();const 
   const t2=e.target.closest('[data-ti]');if(t2){ti=t2.dataset.ti;modal()}
   if(e.target.closest('#cmpX')){cmp=null;modal()}
   if(e.target.closest('#newsB'))loadNews(sel);if(e.target.closest('#holdB'))loadHold(sel);
-  if(e.target.closest('#holdShow')&&sel.hold){HOLD=new Set(sel.hold.map(x=>x.code));filt='__h';$('sec').value='';closeM();renderLists();$('ocean').scrollIntoView({behavior:'smooth'})}
+  if(e.target.closest('#holdShow')&&sel.hold){HOLD=new Set(sel.hold.map(x=>x.code).filter(Boolean));filt='__h';$('sec').value='';closeM();renderLists();$('ocean').scrollIntoView({behavior:'smooth'})}
   if(e.target.closest('#starB')){const c=sel.code;WATCH.has(c)?WATCH.delete(c):WATCH.add(c);saveW();renderChips();renderLists();modal()}});
 $('modal').addEventListener('change',e=>{if(e.target.id!=='cmpI')return;const v=e.target.value.trim(),c=v.split(/\s+/)[0];
   const o=stocks.find(x=>x.code===c)||stocks.find(x=>x.name===v)||stocks.find(x=>x.name.includes(v)||x.code.includes(v));if(o&&o!==sel){cmp=o;modal()}});
@@ -835,22 +838,35 @@ async function loadLiveJson(){let j;try{const r=await fetch('live.json?_='+Date.
   for(const s of stocks){const q=j.q[s.code];if(q&&!(s.live&&!s.live.feed&&tkey(s.live)>tkey({time:tm})))s.live=mk(q[0],q[1])}
   setDay(N-1);const b=$('liveFeed');if(b){b.hidden=false;b.textContent=`盤中資料 ${+j.d.slice(4,6)}/${+j.d.slice(6)} ${j.t.slice(0,5)}（證交所，約每小時更新）`}}
 loadLiveJson();setInterval(loadLiveJson,10*60e3);
+let NJ=null,HJ=null;
+async function loadStatic(first){try{const r=await fetch('news.json?_='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&Array.isArray(j.items)){NJ=j;renderGnews();if(first&&sel)modal()}}}catch(e){}
+  if(!HJ)try{const r=await fetch('holdings.json?_='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&j.e){HJ=j;if(first&&sel)modal()}}}catch(e){}}
+const NCAT={焦點:'📰',國際:'🌍',美股:'🇺🇸',陸港股:'🇨🇳',匯市:'💱',期貨商品:'🛢️',台股:'🇹🇼'};
+const ncat=x=>(x.c||[]).find(c=>c!=='台股'&&c!=='焦點')||(x.c||[])[0]||'';
+const ntime=p=>{const d=new Date(p*1000+8*3600e3);return `${d.getUTCMonth()+1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`};
+const nItem=(x,cat)=>`<div>${cat?(NCAT[cat]||'📰')+' ':''}<a href="https://news.cnyes.com/news/id/${+x.i}" target="_blank" rel="noopener">${esc(x.t)}</a><br><small>${cat?esc(cat)+'・':''}${ntime(x.p)}・鉅亨網</small>${x.s?`<p>${esc(x.s)}</p>`:''}</div>`;
+function gStatic(){const it=NJ.items,gl=it.filter(x=>(x.c||[]).some(c=>c!=='台股')).slice(0,10),tw=it.filter(x=>(x.c||[]).includes('台股')).slice(0,6);
+  const ago=Math.max(0,Math.round((Date.now()/1000-NJ.at)/60));
+  return `<div class="inst"><h3>🌐 全球股市最新消息</h3><div class="news">${gl.map(x=>nItem(x,ncat(x))).join('')||'<p class="about">目前沒有新聞。</p>'}</div><h3 style="margin-top:14px">🇹🇼 台股最新消息</h3><div class="news">${tw.map(x=>nItem(x,'')).join('')||'<p class="about">目前沒有新聞。</p>'}</div><p class="small">資料來源：鉅亨網・每小時自動更新（${ago<60?ago+' 分鐘':Math.round(ago/60)+' 小時'}前）・點標題看原文・非投資建議</p></div>`}
+loadStatic(true);setInterval(()=>loadStatic(false),30*60e3);
 let GN=null,gBusy=false,gErr='';try{GN=JSON.parse(localStorage.getItem('ocean.gnews')||'null')}catch(e){}
 const RG={美股:'🇺🇸',亞股:'🌏',歐股:'🇪🇺',台股:'🇹🇼',匯市:'💱',商品:'🛢️',總經:'🏦',加密貨幣:'🪙'};
-function renderGnews(){const b=$('aGnews');if(!b)return;if(!SMP&&!GN){b.innerHTML='';return}const ago=GN?Math.round((Date.now()-GN.at)/60000):0;
-  b.innerHTML=`<div class="inst"><h3>🌐 全球股市最新消息</h3>${GN?`${GN.overview?`<p>${esc(GN.overview)}</p>`:''}<div class="news">${GN.items.map(x=>`<div>${RG[x.region]||'📰'} <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a><br><small>${esc(x.region||'')}${x.source?'・'+esc(x.source):''}${x.time?'・'+esc(x.time):''}</small>${x.summary?`<p>${esc(x.summary)}</p>`:''}</div>`).join('')}</div><p class="small">${ago<60?ago+' 分鐘':Math.round(ago/60)+' 小時'}前整理・網路搜尋結果，非投資建議</p>`:'<p class="small">按下按鈕，從路透、彭博、CNBC、鉅亨網等新聞整理最近 24 小時的全球股市重點。</p>'}${SMP?`<button class="star" id="gnB"${gBusy?' disabled':''}>${gBusy?'整理中…（約 30 秒）':GN?'重新整理新聞':'整理全球股市新聞'}</button>`:''}${gErr?`<p class="src">${esc(gErr)}</p>`:''}</div>`}
+function renderGnews(){const b=$('aGnews');if(!b)return;const st=typeof NJ!=='undefined'&&NJ?gStatic():'';if(!SMP&&!GN){b.innerHTML=st;return}const ago=GN?Math.round((Date.now()-GN.at)/60000):0;
+  b.innerHTML=st+`<div class="inst"><h3>🌐 全球股市最新消息</h3>${GN?`${GN.overview?`<p>${esc(GN.overview)}</p>`:''}<div class="news">${GN.items.map(x=>`<div>${RG[x.region]||'📰'} <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a><br><small>${esc(x.region||'')}${x.source?'・'+esc(x.source):''}${x.time?'・'+esc(x.time):''}</small>${x.summary?`<p>${esc(x.summary)}</p>`:''}</div>`).join('')}</div><p class="small">${ago<60?ago+' 分鐘':Math.round(ago/60)+' 小時'}前整理・網路搜尋結果，非投資建議</p>`:'<p class="small">按下按鈕，從路透、彭博、CNBC、鉅亨網等新聞整理最近 24 小時的全球股市重點。</p>'}${SMP?`<button class="star" id="gnB"${gBusy?' disabled':''}>${gBusy?'整理中…（約 30 秒）':GN?'重新整理新聞':'整理全球股市新聞'}</button>`:''}${gErr?`<p class="src">${esc(gErr)}</p>`:''}</div>`}
 async function loadGnews(){if(!SMP||gBusy)return;gBusy=true;gErr='';renderGnews();const n=tpe();
   try{const v=await SMP.json(`現在是台北時間 ${n.d} ${n.t}。請上網搜尋最近 24 小時全球股市最重要的新聞與行情，涵蓋：美股（道瓊、標普 500、那斯達克、費半）、亞股（日經、韓股、陸港股）、歐股、台股、匯市（美元、新台幣、日圓）、商品（黃金、油價）、總經與央行（聯準會等）。只採用可信來源（路透、彭博、CNBC、華爾街日報、鉅亨網、經濟日報、工商時報、中央社），不要編造數字。只回傳 JSON：{"overview":"兩三句總覽，含主要指數漲跌","items":[{"region":"美股／亞股／歐股／台股／匯市／商品／總經 其中之一","title":"標題","url":"https://...","source":"媒體","time":"YYYY/MM/DD HH:MM","summary":"一句話重點，40 字內，含關鍵數字"}]}，items 6 到 8 則，依重要性排序。`,{webSearch:true});
     const it=(v&&Array.isArray(v.items)?v.items:[]).filter(x=>x&&x.title&&/^https:\/\//.test(x.url||'')).slice(0,8);if(!it.length)throw new Error('沒有找到可靠的新聞');
     GN={at:Date.now(),overview:String(v.overview||''),items:it};try{localStorage.setItem('ocean.gnews',JSON.stringify(GN))}catch(e){}}catch(e){gErr='新聞整理失敗：'+errMsg(e)}finally{gBusy=false;renderGnews()}}
 $('aGnews').addEventListener('click',e=>{if(e.target.closest('#gnB'))loadGnews()});
 renderGnews();
-function newsBlock(s){if(!SMP)return '';const v=s.news;return `<h4>最新新聞</h4>${v?`<div class="news">${v.map(x=>`<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a><br><small>${esc(x.source||'')}${x.date?'・'+esc(x.date):''}</small>${x.summary?`<p>${esc(x.summary)}</p>`:''}</div>`).join('')||'<p class="about">沒有找到近期新聞。</p>'}</div>`:''}<button class="star" id="newsB"${s.nbusy?' disabled':''}>${s.nbusy?'搜尋中…':v?'重新搜尋新聞':'📰 搜尋這檔的最新新聞'}</button>${s.nerr?`<p class="src">${esc(s.nerr)}</p>`:''}`}
+function newsBlock(s){let st='';if(NJ){const it=NJ.items.filter(x=>x.k&&x.k.includes(s.code)).slice(0,6);st=`<h4>最新新聞</h4>${it.length?`<div class="news">${it.map(x=>nItem(x,'')).join('')}</div><p class="small">資料來源：鉅亨網（近三週）</p>`:'<p class="about">最近三週鉅亨網沒有提到這檔的新聞。</p>'}`}
+  if(!SMP)return st;const v=s.news;return st+`<h4>${st?'AI 搜尋更多新聞':'最新新聞'}</h4>${v?`<div class="news">${v.map(x=>`<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a><br><small>${esc(x.source||'')}${x.date?'・'+esc(x.date):''}</small>${x.summary?`<p>${esc(x.summary)}</p>`:''}</div>`).join('')||'<p class="about">沒有找到近期新聞。</p>'}</div>`:''}<button class="star" id="newsB"${s.nbusy?' disabled':''}>${s.nbusy?'搜尋中…':v?'重新搜尋新聞':'📰 搜尋這檔的最新新聞'}</button>${s.nerr?`<p class="src">${esc(s.nerr)}</p>`:''}`}
 async function loadNews(s){if(!SMP||s.nbusy)return;s.nbusy=true;s.nerr='';modal();
   try{const v=await SMP.json(`請上網搜尋臺灣股票「${s.name}」（代號 ${s.code}）最近兩週最重要的新聞，最多 5 則，優先鉅亨網、經濟日報、工商時報、MoneyDJ、公開資訊觀測站重大訊息。只回傳 JSON：{"items":[{"title":"標題","url":"https://...","source":"媒體","date":"YYYY/MM/DD","summary":"一句話重點，30 字內"}]}。找不到就回傳 {"items":[]}，不要編造。`,{webSearch:true});
     s.news=(v&&Array.isArray(v.items)?v.items:[]).filter(x=>x&&/^https:\/\//.test(x.url||'')&&x.title).slice(0,5)}catch(e){s.nerr='新聞搜尋失敗：'+errMsg(e)}
   finally{s.nbusy=false;if(sel===s)modal()}}
-function holdBlock(s){if(!SMP)return '<p class="small">成分股查詢需要開啟網頁的搜尋功能。</p>';const v=s.hold;return `<h4>前十大成分股</h4>${v?`<div class="scroll"><table class="cmpt"><thead><tr><th>股票</th><th>權重</th></tr></thead><tbody>${v.map(x=>`<tr class="${stocks.find(y=>y.code===x.code)?'pick':''}" data-c="${esc(x.code)}"><td>${esc(x.name)} <span class="num" style="color:var(--mute)">${esc(x.code)}</span></td><td>${x.weight!=null?fmt(+x.weight,2)+'%':'—'}</td></tr>`).join('')}</tbody></table></div><p class="small">${esc(s.holdAsOf||'')}・來源：${srcHtml(s.holdSrc)||'網路搜尋'}</p><button class="star" id="holdShow">🐟 在海裡標出這些成分股</button>`:''}<button class="star" id="holdB"${s.hbusy?' disabled':''}>${s.hbusy?'搜尋中…':v?'重新查詢':'查詢前十大成分股'}</button>${s.herr?`<p class="src">${esc(s.herr)}</p>`:''}`}
+function holdBlock(s){if(!s.hold&&HJ&&HJ.e&&HJ.e[s.code]){const e=HJ.e[s.code];s.hold=e.h.slice(0,10).map(([code,name,w])=>({code:code||'',name,weight:w}));s.holdAsOf='資料日期 '+e.d+'・共 '+e.n+' 檔持股';s.holdSrc=[{title:'MoneyDJ 理財網',url:'https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid='+s.code+'.TW'}]}
+  if(!SMP&&!s.hold)return '<p class="small">這檔 ETF 暫時沒有成分股資料，每週會自動更新。</p>';const v=s.hold;return `<h4>前十大成分股</h4>${v?`<div class="scroll"><table class="cmpt"><thead><tr><th>股票</th><th>權重</th></tr></thead><tbody>${v.map(x=>`<tr class="${stocks.find(y=>y.code===x.code)?'pick':''}" data-c="${esc(x.code)}"><td>${esc(x.name)} <span class="num" style="color:var(--mute)">${esc(x.code)}</span></td><td>${x.weight!=null?fmt(+x.weight,2)+'%':'—'}</td></tr>`).join('')}</tbody></table></div><p class="small">${esc(s.holdAsOf||'')}・來源：${srcHtml(s.holdSrc)||'網路搜尋'}</p>${v.some(x=>x.code&&stocks.find(y=>y.code===x.code))?`<button class="star" id="holdShow">🐟 在海裡標出這些成分股</button>`:''}`:''}${SMP?`<button class="star" id="holdB"${s.hbusy?' disabled':''}>${s.hbusy?'搜尋中…':v?'重新查詢':'查詢前十大成分股'}</button>`:''}${s.herr?`<p class="src">${esc(s.herr)}</p>`:''}`}
 async function loadHold(s){if(!SMP||s.hbusy)return;s.hbusy=true;s.herr='';modal();
   try{const v=await SMP.json(`請上網搜尋臺灣 ETF「${s.name}」（代號 ${s.code}）最新公布的前十大成分股與權重，優先參考投信官網、MoneyDJ、Yahoo 股市。只回傳 JSON：{"asOf":"資料日期","items":[{"code":"股票代號","name":"名稱","weight":權重百分比數字}],"sources":[{"title":"網站","url":"https://..."}]}。找不到就回傳 {"items":[]}，不要編造。`,{webSearch:true});
     s.hold=(v&&Array.isArray(v.items)?v.items:[]).filter(x=>x&&x.code).map(x=>({code:String(x.code).trim(),name:x.name||'',weight:isFinite(+x.weight)?+x.weight:null})).slice(0,10);s.holdAsOf=v&&v.asOf?'資料日期 '+v.asOf:'';s.holdSrc=v&&v.sources;if(!s.hold.length)s.herr='沒有找到可靠的成分股資料'}catch(e){s.herr='查詢失敗：'+errMsg(e)}
