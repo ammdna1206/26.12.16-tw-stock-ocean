@@ -1,0 +1,50 @@
+name: 網站每小時更新
+
+on:
+  schedule:
+    # 每小時整點過 7 分：新聞每小時更新；週一到週五 9:07～14:07 順便抓盤中價
+    - cron: '7 * * * *'
+    # 台北 13:37 收盤價
+    - cron: '37 5 * * 1-5'
+  workflow_run:
+    workflows: ["每日抓取台股資料", "下午先更新股價與法人", "晚上補抓融資融券"]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ['tw-stock-ocean/site/**', 'tw-stock-ocean/scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 更新盤中價、新聞、ETF 成分股
+        working-directory: tw-stock-ocean
+        env:
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+        run: bash scripts/build_site.sh
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: tw-stock-ocean/site
+      - id: deployment
+        uses: actions/deploy-pages@v4
