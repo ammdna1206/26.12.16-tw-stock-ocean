@@ -1,0 +1,39 @@
+name: 盤中每小時更新網站
+
+on:
+  schedule:
+    # 台北時間週一到週五 10:05、11:05、12:05、13:05 盤中，13:35 收盤
+    - cron: '5 2,3,4,5 * * 1-5'
+    - cron: '35 5 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 抓證交所盤中成交價
+        working-directory: tw-stock-ocean
+        run: node scripts/intraday.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: tw-stock-ocean/site
+      - id: deployment
+        uses: actions/deploy-pages@v4
