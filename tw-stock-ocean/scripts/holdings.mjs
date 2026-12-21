@@ -1,11 +1,11 @@
-// 抓 MoneyDJ 的 ETF 全部持股，存成 site/holdings.json（每週更新一次；FORCE=1 強制更新）
+// 抓 MoneyDJ 的 ETF 全部持股，存成 site/holdings.json（每週更新一次；FORCE_HOLD=1 強制更新）
 // 用法：node scripts/holdings.mjs
 import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';
 const ROOT=path.resolve(path.dirname(new URL(import.meta.url).pathname),'..');const F=path.join(ROOT,'site/holdings.json');
 const UA={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36','Accept':'text/html'};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let old={at:0,e:{}};try{old=JSON.parse(fs.readFileSync(F,'utf8'))}catch(e){}
-if(!process.env.FORCE&&Date.now()/1000-old.at<6.5*86400){console.log('ETF 成分股一週內已更新，略過');process.exit(0)}
+if(!process.env.FORCE_HOLD&&Date.now()/1000-old.at<6.5*86400){console.log('ETF 成分股一週內已更新，略過');process.exit(0)}
 const c={window:{}};vm.runInNewContext(fs.readFileSync(path.join(ROOT,'site/data.js'),'utf8'),c);
 const etf=c.window.REAL.stk.filter(s=>s[11]==='ETF');
 const dec=s=>s.replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"').trim();
