@@ -47,4 +47,19 @@ jobs:
         with:
           path: tw-stock-ocean/site
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # GitHub 發布服務偶爾會暫時找不到打包檔；失敗就等 30 秒再試，最多再試兩次
+      - name: 發布失敗，等 30 秒
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: 再失敗，等 60 秒
+        if: steps.deployment.outcome == 'failure' && steps.deployment2.outcome == 'failure'
+        run: sleep 60
+      - id: deployment3
+        if: steps.deployment.outcome == 'failure' && steps.deployment2.outcome == 'failure'
         uses: actions/deploy-pages@v4
